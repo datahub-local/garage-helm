@@ -40,12 +40,10 @@ clusterConfig:
       buckets:
         - my-bucket
 
-webui:
-  enabled: true
-
-  auth:
+# Exercise the built-in admin UI routing instead of the deprecated webui.
+ingress:
+  admin:
     enabled: true
-    userPassHash: "admin:$2y$10$wjnUPtyPiODuT7f1t5rs5O.HYYpM0EeP0D7EXoeHKfBwPX7rUSaTG" # htpasswd -nbBC 10 "admin" "admin1234"
 
 # Example of creating a secret to be used in clusterConfig.keys
 extraResources:

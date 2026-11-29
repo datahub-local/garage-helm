@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # Integration test for the Garage chart: deploys the chart to a throwaway k3d
-# cluster and checks the cluster end to end, including the Garage v2.5.0 features
-# this chart exposes (`public_endpoint`, JSON logs, lifecycle ACL).
+# cluster and checks the cluster end to end, including the Garage v2.6.0 built-in
+# web admin UI and the v2.5.0 features this chart exposes (`public_endpoint`,
+# JSON logs, lifecycle ACL).
 #
 # Requirements: k3d, kubectl, helm, aws (CLI v2), jq, python3.
 # Local usage: ./.github/ci/integration-test.sh
@@ -69,7 +70,7 @@ port_forward() {
 wait_for_http() {
   local url=$1 port=$2
   for _ in $(seq 1 60); do
-    # Any HTTP status proves the port-forward is up; 403/404 are expected on /
+    # Any HTTP status proves the port-forward is up; 302/403 are expected on /
     if [[ $(curl -s -o /dev/null -w '%{http_code}' "$url" 2>/dev/null) != "000" ]]; then
       return 0
     fi
@@ -94,7 +95,7 @@ RO_SECRET=$(jq -er '.clusterConfig.keys["integration-readonly-key"].secretKey' <
 log "Checking the deployed Garage version"
 IMAGE=$(kubectl get statefulset --namespace "$NAMESPACE" "${RELEASE}-garage" \
   -o jsonpath='{.spec.template.spec.containers[0].image}')
-[[ "$IMAGE" == *":v2.5.0" ]] || fail "expected image tag v2.5.0, got ${IMAGE}"
+[[ "$IMAGE" == *":v2.6.0" ]] || fail "expected image tag v2.6.0, got ${IMAGE}"
 
 port_forward "${RELEASE}-garage" "$ADMIN_PORT" "$ADMIN_PORT"
 wait_for_http "http://127.0.0.1:${ADMIN_PORT}/health" "$ADMIN_PORT"
@@ -107,14 +108,14 @@ curl -fsS -H "Authorization: Bearer ${ADMIN_TOKEN}" \
 PUBLIC_ENDPOINT="$PUBLIC_ENDPOINT" python3 - <<'PY'
 import json, os, sys
 info = json.load(open('/tmp/node-info.json'))
-# `?node=self` still goes through the multi-node envelope in v2.5.0
+# `?node=self` still goes through the multi-node envelope in v2.5.0+
 if 'success' in info and 'error' in info:
     entries = list(info['success'].values())
     if len(entries) != 1:
         sys.exit(f"expected one node in GetNodeInfo, got {len(entries)}: {info}")
     info = entries[0]
 version = info.get('garageVersion', '')
-if not version.lstrip('v').startswith('2.5.'):
+if not version.lstrip('v').startswith('2.6.'):
     sys.exit(f"unexpected garageVersion {version!r}")
 params = info.get('connectionParameters')
 if not params:
@@ -127,6 +128,25 @@ if params.get('s3UsePathStyle') is not False:
     sys.exit(f"s3UsePathStyle is {params.get('s3UsePathStyle')!r}, expected False")
 print("connectionParameters:", params)
 PY
+
+# --- built-in web admin UI ----------------------------------------------------
+
+log "Checking the built-in web admin UI"
+UI_STATUS=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${ADMIN_PORT}/")
+[[ "$UI_STATUS" == "302" ]] || fail "expected / to redirect to /ui/, got HTTP ${UI_STATUS}"
+UI_LOCATION=$(curl -s -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:${ADMIN_PORT}/")
+[[ "$UI_LOCATION" == "http://127.0.0.1:${ADMIN_PORT}/ui/" ]] \
+  || fail "unexpected web admin redirect target ${UI_LOCATION}"
+
+curl -fsS "http://127.0.0.1:${ADMIN_PORT}/ui/" -o /tmp/webui.html \
+  || fail "web admin UI index is not served"
+grep -qi '<!doctype html>' /tmp/webui.html || fail "web admin UI index is not HTML"
+
+# Static UI files are public, the admin API itself stays token-protected.
+UI_API_STATUS=$(curl -s -o /dev/null -w '%{http_code}' \
+  "http://127.0.0.1:${ADMIN_PORT}/v2/GetClusterStatus")
+[[ "$UI_API_STATUS" == "403" ]] \
+  || fail "admin API should reject unauthenticated requests, got HTTP ${UI_API_STATUS}"
 
 # --- JSON logs ----------------------------------------------------------------
 
