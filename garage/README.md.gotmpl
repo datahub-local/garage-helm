@@ -3,7 +3,7 @@
 {{ template "chart.versionBadge" . }}{{ template "chart.typeBadge" . }}{{ template "chart.appVersionBadge" . }}
 
 > [!WARNING]
-> Upgrading an existing release? Read the [migration notes](#migration-notes) below before running `helm upgrade`. Garage v2.5.0 is a one-way upgrade and tightens bucket lifecycle permissions.
+> Upgrading an existing release? Read the [migration notes](#migration-notes) below before running `helm upgrade`. Chart 1.1.0 deploys Garage v2.6.0; the legacy `webui` is deprecated and disabled by default. Use the built-in admin UI on the admin port, or set `webui.enabled: true` for the legacy UI.
 
 {{ template "chart.description" . }}
 
@@ -72,14 +72,15 @@ clusterConfig:
 Runnable starting points:
 
 - [basic.yaml](https://github.com/datahub-local/garage-helm/blob/main/garage/examples/basic.yaml) – persistent volumes and the minimum cluster configuration job.
-- [recommended.yaml](https://github.com/datahub-local/garage-helm/blob/main/garage/examples/recommended.yaml) – adds the Web UI and nginx Ingress entries.
-- [advanced.yaml](https://github.com/datahub-local/garage-helm/blob/main/garage/examples/advanced.yaml) – scaled layout, monitoring objects and Gateway API routes.
+- [recommended.yaml](https://github.com/datahub-local/garage-helm/blob/main/garage/examples/recommended.yaml) – adds nginx Ingress entries for the S3 API, web buckets and admin UI.
+- [advanced.yaml](https://github.com/datahub-local/garage-helm/blob/main/garage/examples/advanced.yaml) – scaled layout, monitoring objects and Gateway API routes, including the admin UI.
 
 Common switches:
 
-- `webui.enabled` – deploy the Garage Web UI.
+- `webui.enabled` – deploy the deprecated legacy Web UI (disabled by default); leave it false to use the built-in admin UI.
+- `service.ports.admin` – admin API port, also serving the built-in web admin UI.
 - `monitoring.metrics.serviceMonitor.enabled` and `monitoring.grafanaDashboard.enabled` – Prometheus scrape config and Grafana dashboard.
-- `ingress.*` or `gatewayApi.*` – expose the S3 API and web buckets.
+- `ingress.*` or `gatewayApi.*` – expose the S3 API and web buckets; `ingress.admin` / `gatewayApi.admin` expose the admin API and built-in UI (HTTPS only).
 - `garage.s3.api.publicEndpoint` – endpoint reported by the admin API and used in generated object URLs.
 - `garage.logFormat: json` – one JSON log object per line on stderr.
 - `garage.existingConfigMap` or `garage.garageTomlString` – full control over `garage.toml`.
@@ -89,6 +90,44 @@ Secrets can stay outside the chart: set `garage.secret.create: false` with
 Every value is documented in the table below.
 
 ## Migration notes
+
+### Chart 1.1.0 — Garage v2.6.0
+
+This chart upgrade deploys Garage v2.6.0. The bundled `webui` (`garage-webui`) is now **deprecated** but remains available and disabled by default.
+
+- **Use the built-in admin UI.** Garage v2.6.0 serves its own UI on the admin API port (3903 by default), which the chart already publishes. With the default `webui.enabled: false`, no legacy workload is rendered.
+
+  Expose port 3903 through `ingress.admin` (only over HTTPS, the admin token is sent with every request):
+
+  ```yaml
+  ingress:
+    admin:
+      enabled: true
+      className: nginx
+      hosts:
+        - host: admin.garage.example.com
+          paths:
+            - path: /
+              pathType: Prefix
+      tls:
+        - secretName: garage-admin-tls
+          hosts:
+            - admin.garage.example.com
+  ```
+
+  For Gateway API, use `gatewayApi.admin` with the usual `hostnames`, `parentRefs`, `matches` and `filters` fields.
+
+  For local access, `kubectl port-forward --namespace garage svc/garage 3903:3903` also works.
+
+  Log in with `garage.secret.adminToken` (or a token created with `garage admin-token create`). Do not expose the admin port over plain HTTP: each request carries the admin token. Put it behind an HTTPS reverse proxy or a VPN. The built-in UI has no base-path option, so an Ingress or HTTPRoute must serve it on its own hostname at `/`. The built-in UI is always served by Garage; `webui.enabled` only controls the deprecated legacy deployment.
+
+- **The legacy WebUI is deprecated.** Set `webui.enabled: true` to keep deploying `garage-webui`. All `webui.*` settings (image, auth, ingress, gatewayApi, basePath) keep working while it is enabled; they will be removed when the deprecated UI is dropped. Plan to move off it.
+
+- **No default change.** `webui.enabled` stays `false`, so existing releases render unchanged apart from the image tag and the `app.kubernetes.io/version` labels.
+
+- **Garage v1.x is end-of-life.** v2.6.0 is the current stable release and v1.x no longer receives fixes; upgrade to the v2.x line.
+
+- **Upgrading from chart 0.x / Garage v2.4.x.** Those releases must cross v2.5.0, which is a one-way upgrade; read the Chart 1.0.0 notes below.
 
 ### Chart 1.0.0 — Garage v2.5.0
 

@@ -1,7 +1,7 @@
 # Another Helm chart for Garage
 
 > [!WARNING]
-> Upgrading an existing release? Read the [migration notes](./garage/README.md#migration-notes) in the chart README before you run `helm upgrade`. Garage v2.5.0 is a one-way upgrade and tightens bucket lifecycle permissions.
+> Upgrading an existing release? Read the [migration notes](./garage/README.md#migration-notes) in the chart README before you run `helm upgrade`. Chart 1.1.0 deploys Garage v2.6.0; the legacy `webui` is deprecated and disabled by default. Use the built-in admin UI on the admin port, or set `webui.enabled: true` for the legacy UI.
 
 Why Garage?
 - MinIO is no longer a real OSS project. Garage is open, simple, and actively maintained.
@@ -11,7 +11,7 @@ Why Garage?
 What makes this Helm chart better than the official one?
 
 1. Automated cluster configuration: No more manual CLI or YAML hacks. Just set your layout, buckets, and keys in values.yaml and it all gets set up for you.
-2. Built-in WebUI: Deploy the Garage WebUI with a single flag for easy management.
+2. Built-in admin UI: Garage v2.6.0 serves its own UI on the admin port, exposed with `ingress.admin` or `gatewayApi.admin`. The old `garage-webui` is deprecated and opt-in via `webui.enabled`.
 3. Gateway API support: Native support for Kubernetes Gateway API (plus Ingress), so you’re ready for modern K8s networking.
 4. Grafana dashboard & ServiceMonitor: Get instant metrics and dashboards out of the box.
 5. Extra resources: Inject any custom K8s manifest (Secrets, ConfigMaps, etc.) directly via values.yaml.
@@ -77,8 +77,8 @@ Please read the [Helm Chart README.md](./garage/README.md) for details on how to
 ### Examples
 
 - `garage/examples/basic.yaml` – Persistent volumes plus the minimum cluster configuration job that seeds buckets and API keys.
-- `garage/examples/recommended.yaml` – Builds on the basics with the Web UI and nginx Ingress entries for `garage.example.com` style domains.
-- `garage/examples/advanced.yaml` – Shows a scaled layout with resource tuning, monitoring objects, and Gateway API routes for production domains.
+- `garage/examples/recommended.yaml` – Builds on the basics with nginx Ingress entries for the S3 API, web buckets and admin UI.
+- `garage/examples/advanced.yaml` – Shows a scaled layout with resource tuning, monitoring objects, and Gateway API routes for production domains, including the admin UI.
 
 ## :memo: Contributing
 
